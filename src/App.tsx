@@ -10,6 +10,24 @@ import LearnReview from './pages/LearnReview';
 import LearnWord from './pages/LearnWord';
 import { RootFamily, RootsIndex } from './pages/LearnRoots';
 import { TermHost } from './components/Term';
+import { AddressGate, MoveIn, SaveNotice } from './components/ProgressKit';
+import { AudioUnavailableNote } from './components/Speak';
+import { setLastPlace } from './lib/storage';
+
+const TRACK_NAME: Record<string, string> = { words: 'words', attached: 'attached forms', roots: 'roots' };
+
+/** Where a learner is, in words, for "Continue where you left off"; null for pages that are not a lesson. */
+function placeOf(path: string): string | null {
+  let m = /^\/learn\/study\/(\w+)$/.exec(path);
+  if (m) return `Learning new ${TRACK_NAME[m[1]] ?? m[1]}`;
+  m = /^\/learn\/review\/(\w+)$/.exec(path);
+  if (m) return `Reviewing ${TRACK_NAME[m[1]] ?? m[1]}`;
+  m = /^\/surah\/(\d+)\/practice$/.exec(path);
+  if (m) return `Practising surah ${m[1]}`;
+  m = /^\/surah\/(\d+)$/.exec(path);
+  if (m) return `Reading surah ${m[1]}`;
+  return null;
+}
 
 function ThemeButton() {
   const [theme, cycle] = useTheme();
@@ -118,6 +136,12 @@ export default function App() {
   }, [loc.pathname]);
   const headerState = (hasHero ? pastHero : frosted) ? 'past' : frosted ? 'hero' : '';
 
+  // Remember the lesson the learner is in, for Home's "Continue where you left off".
+  useEffect(() => {
+    const label = placeOf(loc.pathname);
+    if (label) setLastPlace(loc.pathname + loc.search, label);
+  }, [loc.pathname, loc.search]);
+
   // Each page starts at the top (hash routing would otherwise keep the old offset).
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -155,6 +179,7 @@ export default function App() {
       </header>
 
       <main className="gutter mx-auto max-w-5xl pt-6 sm:pt-8" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom, 0px))' }}>
+        <AddressGate />
         <div key={fadeKey} className="route-fade">
           <Routes>
             <Route path="/" element={<Home />} />
@@ -167,10 +192,13 @@ export default function App() {
             <Route path="/learn/word/:key" element={<LearnWord />} />
             <Route path="/learn/roots" element={<RootsIndex />} />
             <Route path="/learn/root/:root" element={<RootFamily />} />
+            <Route path="/move-in" element={<MoveIn />} />
           </Routes>
         </div>
       </main>
       <TermHost />
+      <SaveNotice />
+      <AudioUnavailableNote />
     </div>
   );
 }

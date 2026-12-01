@@ -4,6 +4,7 @@ import { loadContextSummary, loadIndex, loadLegend, type ContextSummary } from '
 import { surahStudiedCount, totalStudied } from '../lib/progress';
 import type { Legend, SurahMeta } from '../types';
 import GrammarLegend from '../components/GrammarLegend';
+import { ContinueCard } from '../components/ProgressKit';
 import HeroMotif from '../components/HeroMotif';
 import HeroSky from '../components/HeroSky';
 import HeroSpecimen from '../components/HeroSpecimen';
@@ -121,6 +122,8 @@ export default function Home() {
         {/* the header watches this to know when the hero has scrolled away */}
         <span aria-hidden data-hero-end className="pointer-events-none absolute inset-x-0 bottom-0 h-px" />
       </section>
+
+      <ContinueCard />
 
       {vocab && (
         <Link

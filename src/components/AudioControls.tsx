@@ -184,7 +184,7 @@ function statusLine(rec: Recitation, totalVerses: number): string {
   if (verse !== BASMALA && plan.each !== 1) parts.push(`${state.rep} of ${count(plan.each)}`);
   if (plan.mode === 'range' && plan.loops !== 1) parts.push(`pass ${state.loop} of ${count(plan.loops)}`);
   if (state.status === 'loading') parts.push('loading…');
-  else if (state.status === 'paused') parts.push('paused');
+  else if (state.status === 'paused') parts.push(state.message ?? 'paused');
   return parts.join(' · ');
 }
 

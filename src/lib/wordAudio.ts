@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import noTiming from '../../scripts/raw/no-timing.json';
 
 // Word pronunciation (brief 16, piece 3): the word cut from Mishary Rashid Alafasy's
 // recitation of its verse, at the word timings Quran.com publishes for that recording.
@@ -111,8 +112,23 @@ export function clipOf(buf: AudioBuffer, segs: Segment[], position: number): Cli
 
 export type WordAudioStatus = 'idle' | 'loading' | 'playing' | 'error';
 
+// Two ways to play a cut (fixes brief, 2026-12-01):
+// - Web Audio (default): sample-exact cut with a short fade.
+// - An <audio> element seeked to the cut and paused at its end. Used on iPhone and
+//   iPad, where Web Audio is silenced by the ring/silent switch while <audio> plays
+//   as media (and Web Audio would need the switch off to be heard); and as a
+//   fallback anywhere Web Audio fails. The cut is still found the same way: the
+//   recording is decoded off screen (decoding is never muted) to place the edges.
+// Every play starts from the tap itself, so browsers allow the sound.
+
+const isAppleTouch = () =>
+  typeof navigator !== 'undefined' &&
+  (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
 let ctx: AudioContext | null = null;
 let source: AudioBufferSourceNode | null = null;
+let el: HTMLAudioElement | null = null;
+let elTimer = 0;
 let current: string | null = null;
 let status: WordAudioStatus = 'idle';
 let token = 0;
@@ -134,9 +150,118 @@ function stop() {
     }
     source = null;
   }
+  if (el) {
+    cancelAnimationFrame(elTimer);
+    clearTimeout(elTimer);
+    el.pause();
+  }
+}
+
+function audioContext(): AudioContext | null {
+  if (ctx && ctx.state !== 'closed') return ctx;
+  const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return null;
+  try {
+    ctx = new AC();
+  } catch {
+    ctx = null;
+  }
+  return ctx;
+}
+
+/** The shared <audio> element, unlocked inside the tap so it may play once the cut is known. */
+function element(url: string): HTMLAudioElement {
+  if (!el) {
+    el = new Audio();
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+  }
+  if (el.src !== url) el.src = url;
+  // Starting (muted) inside the tap is what lets iOS play it after the wait.
+  el.muted = true;
+  el.play()
+    .then(() => {
+      if (el && el.muted) el.pause();
+    })
+    .catch(() => {});
+  return el;
+}
+
+/** Decode for cutting only (never heard), when there is no live context to use. */
+function decodeOffline(ref: string): Promise<AudioBuffer> {
+  const OAC = window.OfflineAudioContext ?? (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!OAC) return Promise.reject(new Error('no decoder'));
+  const oc = new OAC(1, 44100, 44100);
+  return fetch(verseAudioUrl(ref))
+    .then((r) => {
+      if (!r.ok) throw new Error(`audio ${r.status}`);
+      return r.arrayBuffer();
+    })
+    .then((ab) => new Promise<AudioBuffer>((res, rej) => {
+      const p = oc.decodeAudioData(ab, res, rej);
+      if (p && typeof p.then === 'function') p.then(res, rej);
+    }));
+}
+
+/** The cut, from the decoded recording when possible, else straight from the published timing. */
+async function cutFor(ref: string, position: number, buf: AudioBuffer | null): Promise<Clip> {
+  const segs = await timings(ref);
+  if (buf) {
+    const c = clipOf(buf, segs, position);
+    if (c) return c;
+  }
+  const seg = segs.find((x) => x[1] === position);
+  if (!seg) throw new Error('no timing for this word');
+  return { start: Math.max(0, seg[2] / 1000 - 0.03), end: seg[3] / 1000 + 0.03 };
+}
+
+function playWithElement(key: string, ref: string, position: number, mine: number, a: HTMLAudioElement) {
+  decodeOffline(ref)
+    .catch(() => null)
+    .then((buf) => cutFor(ref, position, buf))
+    .then(
+      (clip) =>
+        new Promise<void>((resolve, reject) => {
+          if (mine !== token) return resolve();
+          const go = () => {
+            if (mine !== token) return resolve();
+            a.muted = false;
+            a.currentTime = clip.start;
+            a.play()
+              .then(() => {
+                if (mine !== token) return resolve();
+                set(key, 'playing');
+                const watch = () => {
+                  if (mine !== token) return resolve();
+                  if (a.currentTime >= clip.end || a.ended) {
+                    a.pause();
+                    set(key, 'idle');
+                    return resolve();
+                  }
+                  elTimer = requestAnimationFrame(watch);
+                };
+                watch();
+              })
+              .catch(reject);
+          };
+          if (a.readyState >= 1) go();
+          else {
+            a.addEventListener('loadedmetadata', go, { once: true });
+            a.addEventListener('error', () => reject(new Error('audio element error')), { once: true });
+          }
+        }),
+    )
+    .catch(() => {
+      if (mine === token) set(key, 'error');
+    });
 }
 
 export const wordKey = (ref: string, position: number) => `${ref}#${position}`;
+// Occurrences Quran.com publishes no word timing for (checked 2026-12-01): nothing to cut, so no play button.
+const NO_TIMING = new Set<string>(noTiming.occurrences);
+export const hasRecording = (ref: string, position: number) => !NO_TIMING.has(wordKey(ref, position));
+/** The current word and its state (for checks). */
+export const wordAudioState = () => ({ key: current, status });
 
 /** Play (or stop) one word. Call from the tap itself: browsers only allow sound after a gesture. */
 export function playWord(ref: string, position: number) {
@@ -147,18 +272,22 @@ export function playWord(ref: string, position: number) {
     set(key, 'idle');
     return;
   }
-  if (!ctx) {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    ctx = new AC();
-  }
-  const ac = ctx;
-  void ac.resume();
   const mine = ++token;
   stop();
   set(key, 'loading');
+
+  const ac = isAppleTouch() ? null : audioContext();
+  if (!ac) {
+    playWithElement(key, ref, position, mine, element(verseAudioUrl(ref)));
+    return;
+  }
+  // Unlock both in the tap: the context, and the element in case Web Audio fails.
+  void ac.resume().catch(() => {});
+  const fallback = element(verseAudioUrl(ref));
   Promise.all([decoded(ac, ref), timings(ref)])
     .then(([buf, segs]) => {
       if (mine !== token) return;
+      if (ac.state !== 'running') throw new Error(`context ${ac.state}`);
       const clip = clipOf(buf, segs, position);
       if (!clip) throw new Error('no timing for this word');
       const fade = 0.012;
@@ -183,8 +312,20 @@ export function playWord(ref: string, position: number) {
       set(key, 'playing');
     })
     .catch(() => {
-      if (mine === token) set(key, 'error');
+      // Web Audio could not play it: try the <audio> element before giving up.
+      if (mine === token) playWithElement(key, ref, position, mine, fallback);
     });
+}
+
+/** Whether the last word tapped could not be played, live (for the "audio unavailable" note). */
+export function useWordAudioFailed(): boolean {
+  const [f, setF] = useState(status === 'error');
+  useEffect(() => {
+    const on = () => setF(status === 'error');
+    listeners.add(on);
+    return () => void listeners.delete(on);
+  }, []);
+  return f;
 }
 
 /** This word's playback state, live. */

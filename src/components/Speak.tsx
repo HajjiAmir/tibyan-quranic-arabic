@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadVerseWords, type Example } from '../lib/vocab';
-import { playWord, useWordAudio, wordKey } from '../lib/wordAudio';
+import { hasRecording, playWord, useWordAudio, useWordAudioFailed, wordKey } from '../lib/wordAudio';
 import type { Word } from '../types';
 
 /**
@@ -10,6 +10,8 @@ import type { Word } from '../types';
 export function SpeakButton({ verseRef, position, label, size = 'md' }: { verseRef: string; position: number; label: string; size?: 'sm' | 'md' }) {
   const st = useWordAudio(wordKey(verseRef, position));
   const on = st === 'playing' || st === 'loading';
+  // No published timing for this word: there is nothing to play.
+  if (!hasRecording(verseRef, position)) return null;
   return (
     <button
       type="button"
@@ -17,9 +19,9 @@ export function SpeakButton({ verseRef, position, label, size = 'md' }: { verseR
         e.stopPropagation();
         playWord(verseRef, position);
       }}
-      aria-label={st === 'error' ? `Could not play ${label}. Try again` : on ? `Stop ${label}` : `Hear ${label}`}
+      aria-label={st === 'error' ? `Audio unavailable for ${label}. Tap to try again` : on ? `Stop ${label}` : `Hear ${label}`}
       aria-pressed={on}
-      title={st === 'error' ? 'Could not load the recitation. Check your connection.' : 'Hear this word as Mishary Alafasy recites it'}
+      title={st === 'error' ? 'Audio unavailable right now. Tap to try again.' : 'Hear this word as Mishary Alafasy recites it'}
       className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors ${
         on ? 'text-accent' : st === 'error' ? 'text-muted' : 'text-muted hover:text-accent'
       }`}
@@ -32,6 +34,27 @@ export function SpeakButton({ verseRef, position, label, size = 'md' }: { verseR
         {st === 'error' ? <ErrorIcon /> : <SpeakerIcon on={on} />}
       </span>
     </button>
+  );
+}
+
+/** A short note when a word could not be played (shown once per failure, then fades). */
+export function AudioUnavailableNote() {
+  const failed = useWordAudioFailed();
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!failed) return setShow(false);
+    setShow(true);
+    const t = setTimeout(() => setShow(false), 4000);
+    return () => clearTimeout(t);
+  }, [failed]);
+  return (
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 z-30 flex justify-center px-4" style={{ top: 'calc(4.25rem + env(safe-area-inset-top, 0px))' }}>
+      {show && (
+        <span className="save-pill rounded-full border border-line bg-surface px-3.5 py-2 text-[0.8rem] text-muted shadow-sm">
+          Audio unavailable right now. Check your connection, then tap again.
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -96,11 +119,13 @@ export function Pronounce({ ex, headword, center = false }: { ex: Pick<Example, 
   const same = w.arabic === headword || bare(w.arabic) === bare(headword);
   return (
     <div className={`flex items-center gap-1 ${center ? 'justify-center' : ''}`}>
-      <SpeakButton verseRef={ex.ref} position={w.position} label={w.translit ?? w.arabic} />
+      {hasRecording(ex.ref, w.position) && <SpeakButton verseRef={ex.ref} position={w.position} label={w.translit ?? w.arabic} />}
       <span className="flex min-w-0 flex-col items-start text-left leading-snug">
         {w.translit && <span className="text-[0.98rem] italic">{w.translit}</span>}
         <span className="text-[11px] text-muted">
-          {same ? (
+          {!hasRecording(ex.ref, w.position) ? (
+            <>no word recording is published for {ex.ref}</>
+          ) : same ? (
             <>as recited in {ex.ref}</>
           ) : (
             <>

@@ -36,6 +36,7 @@ export const BASMALA = 0;
 const IDLE: RecitationState = { verse: null, plan: null, rep: 1, loop: 1, status: 'idle', message: null };
 
 const OFFLINE_MSG = 'You appear to be offline. Recitation streams from the internet.';
+const TAP_MSG = 'Tap play to continue: this browser starts sound only from a tap.';
 const FAILED_MSG = 'This recitation could not be loaded. Check your connection and try again.';
 
 const more = (done: number, total: number) => total === 0 || done < total;
@@ -107,7 +108,14 @@ export function useRecitation(surah: number, totalVerses: number, globalOffset: 
     audio.preservesPitch = true;
   };
 
-  const fail = () => setState((s) => ({ ...s, status: 'error', message: FAILED_MSG }));
+  // A browser that blocks sound until a tap (iPhone after a pause, a carried-over
+  // surah) is not a failure: wait for the play button instead.
+  const fail = (e?: unknown) =>
+    setState((s) =>
+      e instanceof DOMException && e.name === 'NotAllowedError'
+        ? { ...s, status: 'paused', message: TAP_MSG }
+        : { ...s, status: 'error', message: FAILED_MSG },
+    );
 
   /** Load and play one item of the plan. */
   const load = useCallback(
@@ -125,7 +133,7 @@ export function useRecitation(surah: number, totalVerses: number, globalOffset: 
       audio.play().catch((e: unknown) => {
         // AbortError just means a newer play() replaced this one.
         if (e instanceof DOMException && e.name === 'AbortError') return;
-        fail();
+        fail(e);
       });
       if (plan.mode === 'continuous' && verse !== BASMALA) rememberVerse(verse);
       // Warm the next file so the hand-over between āyāt is seamless.

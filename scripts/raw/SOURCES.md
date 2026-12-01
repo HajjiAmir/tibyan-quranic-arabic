@@ -279,6 +279,14 @@ and nothing typed by hand:
     0.1 s outward of the published boundary, and inward no more than 0.1 s or a quarter of the word (pulled toward the boundary), and is faded over
     12 ms (`src/lib/wordAudio.ts`, `clipOf`). A wider 0.2 s window was tried and dropped: it could reach a
     silent stop consonant inside the next word (مِن before نُّطْفَة) and let a syllable of it in.
+  - No timing published (checked 2026-12-01): every word card's recording and timing was fetched. All 3,174
+    recordings answer 200 as `audio/mpeg` with CORS. But four card occurrences have no word timing in Quran.com's
+    data (50:34 word 5, 7:40 word 19, 33:35 word 16, 2:20 word 6), so nothing can be cut. They are listed in
+    `scripts/raw/no-timing.json`. The vocab build skips them, so أَضاءَ is now heard from 24:35. The app shows no play
+    button for them; خُلُود, سَمّ and صائِم occur only there, so their cards say no word recording is published.
+  - Playback (2026-12-01): Web Audio cuts the clip with a short fade. On iPhone and iPad an `<audio>` element plays
+    the same cut instead, seeked to the start and paused at the end: Web Audio there is silenced by the ring/silent
+    switch, and `<audio>` is not. The `<audio>` path is also the fallback anywhere Web Audio fails.
   - Known limit: the published timings are occasionally wrong, and a cut can only be as good as the timing
     near it. Example: 2:2 gives هُدًى 0.19 s where the recording holds it for about a second, so tapping that
     word in the reader plays only its start. A cut that falls in a quiet moment inside a word measures clean,
@@ -326,3 +334,13 @@ labels), **Inter** and **Lora** (Latin).
 - **Known gaps.**
   - The data labels both QAC's retraction (RET, بَلْ) and amendment (AMD, لَٰكِنْ) "Retraction particle"; that entry explains both and says so.
   - The attention هَا, distance lām and address kāf appear as separate parts in the morphology file the app uses, but QAC's website shows ذَٰلِكَ as one word. Those entries cite the Arabic grammar of demonstratives.
+
+## Learner progress (fixes brief, 2026-12-01)
+
+No source data: what the learner has done, kept in their own browser (`src/lib/storage.ts`).
+- **Schema.** One versioned schema (`tibyan.meta`) with forward migrations, each run after a full backup.
+- **Safety.** An unreadable value is set aside, never overwritten, and a failed save is shown.
+- **Backup.** The learner can download and restore a backup file.
+- **One address.** The older addresses (vercel.app, GitHub Pages) hand progress to tibyan-quran.org, in the address
+  fragment, which is never sent to a server, and only after the learner confirms.
+- **Accounts.** The account save (Supabase, `supabase/migrations/`) is built and switched off until the owner turns it on.

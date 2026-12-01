@@ -5,6 +5,7 @@
 
 import type { Role, Word } from '../types';
 import { createTrack, KNOWN_BOX } from './practice';
+import { readJSON, writeJSON } from './storage';
 
 export interface Lemma {
   /** Frequency rank, 1 = most frequent. */
@@ -232,23 +233,13 @@ const today = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function readDays(): string[] {
-  try {
-    const raw = localStorage.getItem(DAYS_KEY);
-    const v = raw ? JSON.parse(raw) : [];
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+  return readJSON<unknown[]>(DAYS_KEY, [], Array.isArray).filter((x): x is string => typeof x === 'string');
 }
 export function markToday() {
   const days = readDays();
   const t = today();
   if (days[days.length - 1] === t) return;
-  try {
-    localStorage.setItem(DAYS_KEY, JSON.stringify([...days.filter((d) => d !== t), t].slice(-400)));
-  } catch {
-    /* not kept */
-  }
+  writeJSON(DAYS_KEY, [...days.filter((d) => d !== t), t].slice(-400));
 }
 
 export const vocabTrack = createTrack('tibyan.vocab.v1', markToday);

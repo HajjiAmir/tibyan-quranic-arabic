@@ -1,0 +1,4 @@
+{
+  "about": "Word occurrences for which Quran.com publishes no timing in Alafasy's recitation (recitation 7, /recitations/7/by_ayah/S:V?fields=segments), so no clip can be cut. Found by checking every word card's recording and timing on 2026-12-01. Keys are surah:verse#word position (1-based).",
+  "occurrences": ["50:34#5", "7:40#19", "33:35#16", "2:20#6"]
+}

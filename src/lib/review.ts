@@ -17,6 +17,7 @@
 import { DAY, INTERVALS, KNOWN_BOX, type Box } from './practice';
 import { BATCH, TRACKS, storeOf, trackItems, type LearnItem, type TrackId } from './learn';
 import type { VocabIndex } from './vocab';
+import { isRecord, readJSON, writeJSON } from './storage';
 
 /* --------------------------------- storage --------------------------------- */
 
@@ -30,21 +31,8 @@ interface History {
 const HISTORY_KEY = 'tibyan.history.v1';
 const BATCH_KEY = 'tibyan.batchReview.v1';
 
-function readJson<T>(key: string): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return (raw ? JSON.parse(raw) : {}) as T;
-  } catch {
-    return {} as T;
-  }
-}
-function writeJson(key: string, v: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    /* storage unavailable: history is just not kept */
-  }
-}
+const readJson = <T,>(key: string): T => readJSON<T>(key, {} as T, isRecord);
+const writeJson = (key: string, v: unknown) => void writeJSON(key, v);
 
 const hKey = (t: TrackId, key: string) => `${t}|${key}`;
 const bKey = (t: TrackId, b: number) => `${t}|${b}`;

@@ -1,26 +1,14 @@
 // Per-viewer study progress, stored locally. Best-effort: every access is
 // guarded so the app works even when storage is unavailable.
 
+import { isRecord, readJSON, writeJSON } from './storage';
+
 const KEY = 'tibyan.progress.v1';
 
 type Progress = Record<number, number[]>; // surahId -> studied verse ids
 
-function read(): Progress {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as Progress) : {};
-  } catch {
-    return {};
-  }
-}
-
-function write(p: Progress): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p));
-  } catch {
-    /* ignore */
-  }
-}
+const read = (): Progress => readJSON<Progress>(KEY, {}, isRecord);
+const write = (p: Progress) => writeJSON(KEY, p);
 
 export function studiedVerses(surahId: number): Set<number> {
   return new Set(read()[surahId] ?? []);

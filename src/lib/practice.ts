@@ -37,6 +37,8 @@ export function deckKey(item: Item, deck: Deck): string {
 // own localStorage store, so per-surah practice and lemma-level vocabulary
 // mastery never overwrite each other.
 
+import { readStore, writeJSON } from './storage';
+
 export interface Box {
   box: number; // 1..5
   due: number; // epoch ms
@@ -55,21 +57,9 @@ export interface Track {
 }
 
 export function createTrack(storageKey: string, onRate?: () => void): Track {
-  const read = (): Store => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      return raw ? (JSON.parse(raw) as Store) : {};
-    } catch {
-      return {};
-    }
-  };
-  const write = (s: Store) => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(s));
-    } catch {
-      /* storage unavailable: progress is just not kept */
-    }
-  };
+  // Guarded reads and writes; an unreadable value is set aside, never written over.
+  const read = (): Store => readStore(storageKey);
+  const write = (s: Store) => writeJSON(storageKey, s);
   const set = (key: string, box: number) => {
     const s = read();
     if (box <= 0) delete s[key];

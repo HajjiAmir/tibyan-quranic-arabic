@@ -480,6 +480,7 @@ const soundStats = {};
 const CANDIDATES = process.env.CLIP_CANDIDATES ?? null; // write candidates for scripts/check-clips.md
 const CANDIDATE_RANKS = 400;
 const candidateOut = {};
+const NO_TIMING = new Set(JSON.parse(readFileSync(join(ROOT, 'scripts/raw/no-timing.json'), 'utf8')).occurrences);
 let clipChecks = {};
 try {
   clipChecks = JSON.parse(readFileSync(join(ROOT, 'scripts/raw/clip-checks.json'), 'utf8')).chosen ?? {};
@@ -505,15 +506,17 @@ for (let c = 0; c * CHUNK < entries.length; c++) {
       // (Quran.com word-by-word transliteration and recording); none when it never does.
       if (!e.kind || e.kind === 'word' || e.kind === 'initials') {
         const h = bareAr(src.lemma);
-        const exact = src.occ.filter((x) => bareAr(wordAt(x)) === h);
+        // Only occurrences Quran.com publishes a word timing for can be heard (scripts/raw/no-timing.json).
+        const timed = src.occ.filter((x) => !NO_TIMING.has(`${x.s}:${x.v}#${x.wi + 1}`));
+        const exact = timed.filter((x) => bareAr(wordAt(x)) === h);
         // Never spelled exactly so: the cleanest occurrence of any spelling (the card says which).
-        let o = pickExamples(cleanest(exact.length ? exact : src.occ))[0];
+        let o = timed.length ? pickExamples(cleanest(exact.length ? exact : timed))[0] : undefined;
         // The 400 most frequent words: chosen by measuring the cut among the best-placed candidates
         // (scripts/raw/clip-checks.json, see SOURCES.md); CLIP_CANDIDATES=path writes the candidates to measure.
         const checked = clipChecks[e.id];
-        if (checked) o = (exact.length ? exact : src.occ).find((x) => `${x.s}:${x.v}` === checked.ref && x.wi === checked.hit) ?? o;
+        if (checked) o = (exact.length ? exact : timed).find((x) => `${x.s}:${x.v}` === checked.ref && x.wi === checked.hit) ?? o;
         if (o && CANDIDATES && e.id <= CANDIDATE_RANKS) {
-          const pool = (exact.length ? exact : src.occ)
+          const pool = (exact.length ? exact : timed)
             .map((x) => ({ x, p: pauseOf(x) }))
             .sort((a, b) => b.p[0] - a.p[0] || b.p[1] - a.p[1] || a.x.len - b.x.len);
           const seen = new Set();
