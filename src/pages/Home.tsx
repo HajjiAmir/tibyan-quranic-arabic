@@ -5,6 +5,8 @@ import { surahStudiedCount, totalStudied } from '../lib/progress';
 import type { Legend, SurahMeta } from '../types';
 import GrammarLegend from '../components/GrammarLegend';
 import { ContinueCard } from '../components/ProgressKit';
+import { SaveToggle } from '../components/SaveToggle';
+import { surahFav } from '../lib/favorites';
 import HeroMotif from '../components/HeroMotif';
 import HeroSky from '../components/HeroSky';
 import HeroSpecimen from '../components/HeroSpecimen';
@@ -205,10 +207,10 @@ function SurahCard({ s, depth }: { s: SurahMeta; depth?: ContextSummary[string] 
   const studied = surahStudiedCount(s.id);
   const pct = Math.round((studied / s.totalVerses) * 100);
   return (
-    <li>
+    <li className="relative">
       <Link
         to={`/surah/${s.id}`}
-        className="card card-link group relative flex items-center gap-4 overflow-hidden px-4 py-3.5"
+        className="card card-link group relative flex items-center gap-4 overflow-hidden py-3.5 pl-4 pr-12"
       >
         <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
           <span
@@ -247,6 +249,8 @@ function SurahCard({ s, depth }: { s: SurahMeta; depth?: ContextSummary[string] 
           )}
         </div>
       </Link>
+      {/* Beside the link, not inside it: a button may not sit inside a link. */}
+      <SaveToggle id={surahFav(s.id)} label={`surah ${s.transliteration}`} className="absolute right-1 top-1/2 h-11 w-11 -translate-y-1/2" />
     </li>
   );
 }

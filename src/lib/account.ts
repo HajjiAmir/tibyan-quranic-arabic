@@ -1,13 +1,13 @@
-// Account save (fixes brief, layer two): built, and off until the boss switches it on.
-//
-// On only when all three are set in Vercel (Project → Settings → Environment Variables):
+// Account save (fixes brief, layer two). Live since 2026-12-02 (Supabase project
+// empeklyzvrpymygiymrb). On only when all three are set in Vercel (Production):
 //   VITE_ACCOUNTS=on
 //   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 //   VITE_SUPABASE_ANON_KEY=<the project's anon / publishable key>
 // The anon key is public by design: every table is protected by row-level
 // security (supabase/migrations). The service-role key is never used here.
 //
-// Sign in with an email link (or the 6-digit code in the same email) or Google.
+// Sign in with an email link (or the 6-digit code in the same email); Google once
+// VITE_AUTH_GOOGLE=on. Saved surahs and verses (favorites.ts) sync the same way.
 // On sign-in this browser's progress is merged into the account (merge_progress:
 // nothing is lowered, and running it twice changes nothing); from then on the
 // account is the source of truth. Every save still lands in the browser first,
@@ -21,12 +21,14 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { getRaw, onProgressWrite, removeRaw, restore, setRaw, snapshot, parseSnapshot, type Snapshot } from './storage';
-import { changedRows, rowsToSnapshot, snapshotToRows, type Row } from './sync';
+import { changedFavorites, changedRows, rowsToFavorites, rowsToSnapshot, snapshotToRows, type FavoriteRow, type Row } from './sync';
 
 const env = import.meta.env;
 const URL_ = env.VITE_SUPABASE_URL as string | undefined;
 const ANON = env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const accountsOn = env.VITE_ACCOUNTS === 'on' && !!URL_ && !!ANON;
+/** Google sign-in shows only once the provider is set up in Supabase (VITE_AUTH_GOOGLE=on). */
+export const googleOn = accountsOn && env.VITE_AUTH_GOOGLE === 'on';
 
 /** Where sign-in links return to: this site's home (add it to Supabase's redirect URLs). */
 const redirectTo = () => `${location.origin}/`;
@@ -117,7 +119,17 @@ async function fetchAll(c: SupabaseClient): Promise<Row[]> {
   }
 }
 
-async function send(c: SupabaseClient, fn: 'merge_progress' | 'put_progress', rows: Row[]) {
+async function fetchFavorites(c: SupabaseClient): Promise<FavoriteRow[]> {
+  const out: FavoriteRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await c.from('favorites').select('kind,ref,removed,updated_at').order('kind').order('ref').range(from, from + 999);
+    if (error) throw error;
+    out.push(...(data as FavoriteRow[]));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+async function send(c: SupabaseClient, fn: 'merge_progress' | 'put_progress' | 'put_favorites', rows: (Row | FavoriteRow)[]) {
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await c.rpc(fn, { items: rows.slice(i, i + 500) });
     if (error) throw error;
@@ -151,7 +163,12 @@ export function sync(): Promise<void> {
         const rows = changedRows(sent, before);
         if (rows.length) await send(c, 'put_progress', rows);
       }
+      // Saved items: the newest change wins on both sides (a removal included), so
+      // the same call merges on the first sync and saves changes after it.
+      const favs = changedFavorites(sent.favorites, before?.favorites ?? null);
+      if (favs.length) await send(c, 'put_favorites', favs);
       const server = rowsToSnapshot(await fetchAll(c));
+      server.favorites = rowsToFavorites(await fetchFavorites(c));
       if (!sameProgress(snapshot(), sent)) {
         // Something was saved here while this ran: send that first, then take the account's copy.
         again = true;

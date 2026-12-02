@@ -2,7 +2,7 @@
 // and back. Pure, so it is tested without a server (tests/storage.test.ts).
 
 import { DAY, INTERVALS, KNOWN_BOX, type Store } from './practice';
-import { SAFE_PATH, SCHEMA_VERSION, type History, type LastPlace, type Snapshot } from './storage';
+import { FAVORITE_ID, SAFE_PATH, SCHEMA_VERSION, VERSE_ID, mergeStudied, type History, type LastPlace, type Mark, type Snapshot } from './storage';
 
 export type ItemType = 'word' | 'root' | 'practice' | 'day' | 'verse' | 'history' | 'batch' | 'place';
 
@@ -38,8 +38,11 @@ export function snapshotToRows(s: Snapshot): Row[] {
     for (const [id, b] of Object.entries(s[part]))
       rows.push({ item_type: type, item_id: id, box: b.box, due_at: iso(b.due), secure: b.box >= KNOWN_BOX, updated_at: iso(setAt(b.box, b.due)) });
   for (const d of s.days) rows.push({ item_type: 'day', item_id: d, updated_at: `${d}T00:00:00.000Z` });
-  for (const [surah, verses] of Object.entries(s.studied))
-    for (const v of verses) rows.push({ item_type: 'verse', item_id: `${surah}:${v}`, updated_at: iso(0) });
+  // Every verse ever marked, with its latest change: a removal is sent as on:false, never left out.
+  const { studied, marks } = mergeStudied(s, s);
+  const on = new Set(Object.entries(studied).flatMap(([surah, vs]) => vs.map((v) => `${surah}:${v}`)));
+  for (const id of new Set([...on, ...Object.keys(marks)]))
+    rows.push({ item_type: 'verse', item_id: id, data: { on: on.has(id) }, updated_at: iso(marks[id]?.t ?? 0) });
   for (const [id, h] of Object.entries(s.history))
     rows.push({ item_type: 'history', item_id: id, right_count: h.r, missed_count: h.m, review_count: h.r + h.m, updated_at: iso(h.t) });
   for (const [id, t] of Object.entries(s.batches)) rows.push({ item_type: 'batch', item_id: id, updated_at: iso(t) });
@@ -48,7 +51,20 @@ export function snapshotToRows(s: Snapshot): Row[] {
 }
 
 export function rowsToSnapshot(rows: Row[]): Snapshot {
-  const s: Snapshot = { schema: SCHEMA_VERSION, at: 0, vocab: {}, roots: {}, srs: {}, days: [], studied: {}, history: {}, batches: {}, last: null };
+  const s: Snapshot = {
+    schema: SCHEMA_VERSION,
+    at: 0,
+    vocab: {},
+    roots: {},
+    srs: {},
+    days: [],
+    studied: {},
+    history: {},
+    batches: {},
+    last: null,
+    marks: {},
+    favorites: {},
+  };
   const stores: Record<string, Store> = { word: s.vocab, root: s.roots, practice: s.srs };
   for (const r of rows) {
     const store = stores[r.item_type];
@@ -58,8 +74,14 @@ export function rowsToSnapshot(rows: Row[]): Snapshot {
     } else if (r.item_type === 'day') {
       if (/^\d{4}-\d{2}-\d{2}$/.test(r.item_id)) s.days.push(r.item_id);
     } else if (r.item_type === 'verse') {
-      const [surah, v] = r.item_id.split(':');
-      if (/^\d+$/.test(surah) && /^\d+$/.test(v)) (s.studied[surah] ??= []).push(+v);
+      if (!VERSE_ID.test(r.item_id)) continue;
+      const on = r.data?.on !== false; // rows written before removals synced have no data: they are marks
+      const t = ms(r.updated_at);
+      if (on) {
+        const [surah, v] = r.item_id.split(':');
+        (s.studied[surah] ??= []).push(+v);
+      }
+      if (t > 0) s.marks[r.item_id] = { on, t };
     } else if (r.item_type === 'history') {
       s.history[r.item_id] = { r: r.right_count ?? 0, m: r.missed_count ?? 0, t: ms(r.updated_at) } satisfies History;
     } else if (r.item_type === 'batch') {
@@ -89,4 +111,40 @@ export function changedRows(now: Snapshot, last: Snapshot | null, at = Date.now(
       if (!seen.has(rowKey({ item_type: type, item_id: id })))
         out.push({ item_type: type, item_id: id, box: 0, due_at: null, secure: false, updated_at: iso(at) });
   return out;
+}
+
+/* -------------------------------- favorites ------------------------------- */
+// Saved surahs and verses (public.favorites, supabase/migrations/…_favorites.sql).
+// One row per thing ever saved; a removal stays as removed = true with its time,
+// so the newest change wins everywhere and a removal is never brought back.
+
+export interface FavoriteRow {
+  kind: 'surah' | 'verse';
+  ref: string;
+  removed: boolean;
+  updated_at: string;
+}
+
+export function favoritesToRows(f: Snapshot['favorites']): FavoriteRow[] {
+  return Object.entries(f).map(([id, m]) => {
+    const [kind, ...ref] = id.split(':');
+    return { kind: kind as FavoriteRow['kind'], ref: ref.join(':'), removed: !m.on, updated_at: iso(m.t) };
+  });
+}
+
+export function rowsToFavorites(rows: FavoriteRow[]): Snapshot['favorites'] {
+  const out: Record<string, Mark> = {};
+  for (const r of rows) {
+    const id = `${r.kind}:${r.ref}`;
+    if (FAVORITE_ID.test(id)) out[id] = { on: !r.removed, t: ms(r.updated_at) };
+  }
+  return out;
+}
+
+/** Favorites changed since the last sync (all of them on a first sync). */
+export function changedFavorites(now: Snapshot['favorites'], last: Snapshot['favorites'] | null): FavoriteRow[] {
+  if (!last) return favoritesToRows(now);
+  const changed: Snapshot['favorites'] = {};
+  for (const [id, m] of Object.entries(now)) if (last[id]?.on !== m.on || last[id]?.t !== m.t) changed[id] = m;
+  return favoritesToRows(changed);
 }

@@ -10,6 +10,8 @@ import Verse from '../components/Verse';
 import TajweedLegend from '../components/TajweedLegend';
 import SurahContext from '../components/SurahContext';
 import { usePhone } from '../lib/useMedia';
+import { SaveToggle } from '../components/SaveToggle';
+import { surahFav } from '../lib/favorites';
 
 // Reader display preferences, remembered per browser.
 const PREFS_KEY = 'tibyan.reader.v1';
@@ -186,6 +188,7 @@ export default function Reader() {
           <h2 className="font-display text-2xl font-semibold tracking-tight">{surah.transliteration}</h2>
           <p className="font-display text-[0.95rem] italic text-muted">{surah.translation}</p>
         </div>
+        <SaveToggle id={surahFav(surah.id)} label={`surah ${surah.transliteration}`} text className="border border-line px-3.5 py-1.5" />
         {studied.size > 0 && (
           <div className="mt-2 flex w-full max-w-[14rem] items-center gap-2.5">
             <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-2">

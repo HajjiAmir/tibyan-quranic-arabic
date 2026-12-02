@@ -18,7 +18,7 @@ const { mergeSnapshots, snapshot, restore, migrate, readStore, setRaw, saveStatu
 
 const DAY = 86_400_000;
 const snap = (p: Partial<ReturnType<typeof snapshot>>) => ({
-  schema: 2, at: 0, vocab: {}, roots: {}, srs: {}, days: [], studied: {}, history: {}, batches: {}, last: null, ...p,
+  schema: 3, at: 0, vocab: {}, roots: {}, srs: {}, days: [], studied: {}, history: {}, batches: {}, last: null, marks: {}, favorites: {}, ...p,
 });
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -109,7 +109,7 @@ test('migration: v1 data kept as is, backed up once, runs once', () => {
   migrate();
   assert.equal(mem.get(PROGRESS_KEYS.vocab), JSON.stringify({ 'كِتَاب': { box: 3, due: 5 } }));
   assert.ok(mem.get('tibyan.backup.v1')?.includes('كِتَاب'));
-  assert.equal(JSON.parse(mem.get('tibyan.meta')!).v, 2);
+  assert.equal(JSON.parse(mem.get('tibyan.meta')!).v, 3);
   const keys = [...mem.keys()].sort();
   migrate();
   assert.deepEqual([...mem.keys()].sort(), keys);
@@ -147,4 +147,66 @@ test('a forgotten card (box 0) from the account is not restored', () => {
   const s = Y.rowsToSnapshot([{ item_type: 'word', item_id: 'x', box: 0, due_at: null, updated_at: new Date(5).toISOString() }]);
   assert.deepEqual(s.vocab, {});
 });
+
+// ---- verse unmarks and favorites: removals travel, never resurrected ----
+test('an unmarked verse stays unmarked when merged with an older copy that has it', () => {
+  const a = snap({ studied: { '2': [255, 256] } }); // old device: marked before marks existed
+  const b = snap({ studied: { '2': [256] }, marks: { '2:255': { on: false, t: 500 } } }); // unmarked later
+  for (const m of [mergeSnapshots(a, b), mergeSnapshots(b, a)]) {
+    assert.deepEqual(m.studied, { '2': [256] });
+    assert.deepEqual(m.marks, { '2:255': { on: false, t: 500 } });
+  }
+  // marked again later on the first device: the newer mark wins
+  const a2 = snap({ studied: { '2': [255, 256] }, marks: { '2:255': { on: true, t: 900 } } });
+  assert.deepEqual(mergeSnapshots(a2, b).studied, { '2': [255, 256] });
+  const m = mergeSnapshots(a, b);
+  assert.deepEqual(mergeSnapshots(m, b), m, 'idempotent');
+});
+test('an unmark reaches the account as a row, and comes back as an unmark', () => {
+  const before = snap({ studied: { '2': [255] } });
+  const now = snap({ studied: {}, marks: { '2:255': { on: false, t: 700 } } });
+  const rows = Y.changedRows(now, before, 1000);
+  assert.deepEqual(rows.map((r) => [r.item_type, r.item_id, r.data?.on, r.updated_at]), [['verse', '2:255', false, new Date(700).toISOString()]]);
+  const back = Y.rowsToSnapshot(rows);
+  assert.deepEqual([back.studied, back.marks], [{}, { '2:255': { on: false, t: 700 } }]);
+  // a row from before removals synced (no data) still reads as studied
+  assert.deepEqual(Y.rowsToSnapshot([{ item_type: 'verse', item_id: '1:1', updated_at: new Date(0).toISOString() }]).studied, { '1': [1] });
+});
+test('favorites: the newest change wins both ways, a removal is never resurrected', () => {
+  const phoneF = snap({ favorites: { 'surah:2': { on: true, t: 100 }, 'verse:2:255': { on: true, t: 100 } } });
+  const laptopF = snap({ favorites: { 'verse:2:255': { on: false, t: 300 }, 'surah:36': { on: true, t: 200 } } });
+  for (const m of [mergeSnapshots(phoneF, laptopF), mergeSnapshots(laptopF, phoneF)])
+    assert.deepEqual(m.favorites, { 'surah:2': { on: true, t: 100 }, 'verse:2:255': { on: false, t: 300 }, 'surah:36': { on: true, t: 200 } });
+  const m = mergeSnapshots(phoneF, laptopF);
+  assert.deepEqual(mergeSnapshots(m, phoneF), m, 'idempotent');
+  assert.deepEqual(mergeSnapshots(snap({ favorites: { 'surah:1': { on: false, t: 5 } } }), snap({ favorites: { 'surah:1': { on: true, t: 5 } } })).favorites['surah:1'].on, true, 'a tie keeps the save');
+});
+test('favorites → rows → favorites is exact; changes only', () => {
+  const f = { 'surah:2': { on: true, t: 100 }, 'verse:2:255': { on: false, t: 300 } };
+  const rows = Y.favoritesToRows(f);
+  assert.deepEqual(rows.find((r) => r.kind === 'verse'), { kind: 'verse', ref: '2:255', removed: true, updated_at: new Date(300).toISOString() });
+  assert.deepEqual(Y.rowsToFavorites(rows), f);
+  assert.deepEqual(Y.changedFavorites(f, f), []);
+  assert.deepEqual(Y.changedFavorites({ ...f, 'surah:2': { on: false, t: 400 } }, f).map((r) => [r.kind, r.ref, r.removed]), [['surah', '2', true]]);
+  assert.deepEqual(Y.rowsToFavorites([{ kind: 'verse' as const, ref: 'x', removed: false, updated_at: '' }]), {}, 'bad ids dropped');
+});
+{
+  mem.clear();
+  const P = await import('../src/lib/progress.ts');
+  const F = await import('../src/lib/favorites.ts');
+  test('marking, unmarking and saving in the browser keep their times', () => {
+    P.toggleVerse(2, 255);
+    P.toggleVerse(2, 255);
+    const s = snapshot();
+    assert.deepEqual(s.studied, { '2': [] });
+    assert.equal(s.marks['2:255'].on, false);
+    F.setSaved(F.verseFav(2, 255), true);
+    F.setSaved(F.surahFav(36), true);
+    F.setSaved(F.verseFav(2, 255), false);
+    assert.deepEqual(F.savedItems().map((i) => i.id), ['surah:36']);
+    assert.equal(snapshot().favorites['verse:2:255'].on, false);
+    const back = parseSnapshot(JSON.parse(JSON.stringify(snapshot())));
+    assert.deepEqual(back?.favorites, snapshot().favorites, 'favorites survive the backup file');
+  });
+}
 console.log(`\n${passed} passed`);

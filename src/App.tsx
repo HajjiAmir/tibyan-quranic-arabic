@@ -9,6 +9,8 @@ import LearnStudy from './pages/LearnStudy';
 import LearnReview from './pages/LearnReview';
 import LearnWord from './pages/LearnWord';
 import { RootFamily, RootsIndex } from './pages/LearnRoots';
+import Saved from './pages/Saved';
+import { BookmarkIcon } from './components/SaveToggle';
 import { TermHost } from './components/Term';
 import { AddressGate, MoveIn, SaveNotice } from './components/ProgressKit';
 import { AudioUnavailableNote } from './components/Speak';
@@ -168,6 +170,12 @@ export default function App() {
                 ← Surahs
               </Link>
             )}
+            {loc.pathname !== '/saved' && (
+              <Link to="/saved" className="btn btn-sm btn-pill btn-secondary font-medium text-muted hover:text-ink" aria-label="Saved">
+                <BookmarkIcon on={false} size={16} />
+                <span className="hidden sm:inline">Saved</span>
+              </Link>
+            )}
             {!loc.pathname.startsWith('/learn') && (
               <Link to="/learn" className="btn btn-sm btn-pill btn-secondary">
                 Learn
@@ -192,6 +200,7 @@ export default function App() {
             <Route path="/learn/word/:key" element={<LearnWord />} />
             <Route path="/learn/roots" element={<RootsIndex />} />
             <Route path="/learn/root/:root" element={<RootFamily />} />
+            <Route path="/saved" element={<Saved />} />
             <Route path="/move-in" element={<MoveIn />} />
           </Routes>
         </div>

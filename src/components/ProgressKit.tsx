@@ -13,6 +13,7 @@ import {
 import { ago } from '../lib/review';
 import { accountsOn, useAccount } from '../lib/account';
 import { AccountPanel } from './AccountPanel';
+import { onSavedToast } from '../lib/favorites';
 import { PROGRESS_KEYS, hasProgress, lastPlace, onSaveStatus, progressCounts, saveStatus, snapshot, type SaveStatus, type Snapshot } from '../lib/storage';
 
 const counts = (s: Snapshot) => {
@@ -22,6 +23,7 @@ const counts = (s: Snapshot) => {
     c.roots && `${c.roots.toLocaleString()} root${c.roots === 1 ? '' : 's'}`,
     c.practice && `${c.practice.toLocaleString()} practice card${c.practice === 1 ? '' : 's'}`,
     c.verses && `${c.verses.toLocaleString()} verse${c.verses === 1 ? '' : 's'} studied`,
+    c.saved && `${c.saved.toLocaleString()} saved`,
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'no cards yet';
 };
@@ -124,14 +126,23 @@ export function MoveIn() {
 export function SaveNotice() {
   const [s, setS] = useState<SaveStatus>(saveStatus);
   const [show, setShow] = useState(false);
+  // A save or removal in Saved: said at once, every time, in place of "Progress saved".
+  const [fav, setFav] = useState<{ msg: string; n: number } | null>(null);
   const lastShown = useRef(0);
+  useEffect(() => onSavedToast((msg, n) => setFav({ msg, n })), []);
+  useEffect(() => {
+    if (!fav) return;
+    const t = setTimeout(() => setFav(null), 1600);
+    return () => clearTimeout(t);
+  }, [fav]);
   useEffect(
     () =>
       onSaveStatus((n, key) => {
         setS(n);
         if (!n.ok) return setShow(true);
         // Opening a lesson saves where you are, quietly; the pill is for what you learn.
-        if (key === PROGRESS_KEYS.last) return;
+        // Saved items have their own line; a verse mark is written with its studied list.
+        if (key === PROGRESS_KEYS.last || key === PROGRESS_KEYS.favorites || key === PROGRESS_KEYS.marks) return;
         if (Date.now() - lastShown.current > 30_000) {
           lastShown.current = Date.now();
           setShow(true);
@@ -150,7 +161,15 @@ export function SaveNotice() {
       className="pointer-events-none fixed inset-x-0 z-30 flex justify-center px-4"
       style={{ top: 'calc(4.25rem + env(safe-area-inset-top, 0px))' }}
     >
-      {show && (
+      {fav && s.ok ? (
+        <span
+          key={fav.n}
+          className="save-pill flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-2 text-[0.8rem] shadow-sm"
+          style={{ color: 'rgb(var(--muted))' }}
+        >
+          <Check /> {fav.msg}
+        </span>
+      ) : show && (
         <span
           className="save-pill flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-2 text-[0.8rem] shadow-sm"
           style={{ color: s.ok ? 'rgb(var(--muted))' : 'var(--role-negation)' }}

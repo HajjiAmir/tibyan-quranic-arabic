@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { accountsOn, signInWithEmail, signInWithGoogle, signOut, sync, useAccount, verifyEmailCode } from '../lib/account';
+import { accountsOn, googleOn, signInWithEmail, signInWithGoogle, signOut, sync, useAccount, verifyEmailCode } from '../lib/account';
 import { ago } from '../lib/review';
 
 /**
@@ -126,9 +126,11 @@ export function AccountPanel() {
           </div>
         </form>
       )}
-      <button className="btn btn-secondary self-start" onClick={() => run(signInWithGoogle)} disabled={busy}>
-        Continue with Google
-      </button>
+      {googleOn && (
+        <button className="btn btn-secondary self-start" onClick={() => run(signInWithGoogle)} disabled={busy}>
+          Continue with Google
+        </button>
+      )}
       {msg && (
         <p role="status" className="text-[0.8rem] text-muted">
           {msg}

@@ -14,7 +14,7 @@
 
 import type { Box, Store } from './practice';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 const META_KEY = 'tibyan.meta';
 
 /** Every key that holds the learner's progress (preferences are not progress). */
@@ -27,6 +27,10 @@ export const PROGRESS_KEYS = {
   history: 'tibyan.history.v1',
   batches: 'tibyan.batchReview.v1',
   last: 'tibyan.last.v1',
+  /** When each verse was last marked or unmarked studied ("2:255" → mark): an unmark must win over an older mark. */
+  marks: 'tibyan.verseMarks.v1',
+  /** Saved surahs ("surah:2") and verses ("verse:2:255"), with removals kept as marks too. */
+  favorites: 'tibyan.favorites.v1',
 } as const;
 
 /* ------------------------------ save status ------------------------------ */
@@ -141,6 +145,16 @@ export interface LastPlace {
   at: number;
 }
 
+/**
+ * A change to a set member: on (added) or off (removed), at time t (epoch ms).
+ * Kept for removals too, so a removal made on one device is never undone by a
+ * merge with an older copy that still has the item (last change wins).
+ */
+export interface Mark {
+  on: boolean;
+  t: number;
+}
+
 export interface Snapshot {
   schema: number;
   at: number;
@@ -152,7 +166,19 @@ export interface Snapshot {
   history: Record<string, History>;
   batches: Record<string, number>;
   last: LastPlace | null;
+  /** Verse marks, "surah:verse" → the last change. A studied verse with no mark was marked before marks existed (t 0). */
+  marks: Record<string, Mark>;
+  favorites: Record<string, Mark>;
 }
+
+const isMark = (v: unknown): v is Mark => isRecord(v) && typeof v.on === 'boolean' && typeof v.t === 'number';
+function marksOf(v: unknown, id: RegExp): Record<string, Mark> {
+  const out: Record<string, Mark> = {};
+  if (isRecord(v)) for (const [k, m] of Object.entries(v)) if (id.test(k) && isMark(m)) out[k] = { on: m.on, t: m.t };
+  return out;
+}
+export const VERSE_ID = /^\d{1,3}:\d{1,3}$/;
+export const FAVORITE_ID = /^(surah:\d{1,3}|verse:\d{1,3}:\d{1,3})$/;
 
 const isDays = (v: unknown) => Array.isArray(v);
 
@@ -168,13 +194,21 @@ export function snapshot(): Snapshot {
     history: readJSON(PROGRESS_KEYS.history, {}, isRecord),
     batches: readJSON(PROGRESS_KEYS.batches, {}, isRecord),
     last: lastPlace(),
+    marks: marksOf(readJSON(PROGRESS_KEYS.marks, {}, isRecord), VERSE_ID),
+    favorites: marksOf(readJSON(PROGRESS_KEYS.favorites, {}, isRecord), FAVORITE_ID),
   };
 }
 
 /** True when a snapshot holds any learning at all. */
 export function hasProgress(s: Snapshot): boolean {
   return (
-    Object.keys(s.vocab).length + Object.keys(s.roots).length + Object.keys(s.srs).length + Object.keys(s.studied).length + s.days.length > 0
+    Object.keys(s.vocab).length +
+      Object.keys(s.roots).length +
+      Object.keys(s.srs).length +
+      Object.keys(s.studied).length +
+      s.days.length +
+      Object.values(s.favorites).filter((m) => m.on).length >
+    0
   );
 }
 
@@ -185,6 +219,7 @@ export function progressCounts(s: Snapshot) {
     practice: Object.keys(s.srs).length,
     verses: Object.values(s.studied).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0),
     days: s.days.length,
+    saved: Object.values(s.favorites).filter((m) => m.on).length,
   };
 }
 
@@ -202,6 +237,8 @@ export function restore(s: Snapshot) {
   put(PROGRESS_KEYS.history, s.history);
   put(PROGRESS_KEYS.batches, s.batches);
   if (s.last) put(PROGRESS_KEYS.last, s.last);
+  put(PROGRESS_KEYS.marks, s.marks);
+  put(PROGRESS_KEYS.favorites, s.favorites);
 }
 
 /* --------------------------------- merge --------------------------------- */
@@ -218,10 +255,42 @@ export function mergeStores(a: Store, b: Store): Store {
   return out;
 }
 
-export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
+/** The later change wins; at the same moment, "on" wins (nothing is lost on a tie). */
+export const laterMark = (x: Mark | undefined, y: Mark | undefined): Mark | undefined =>
+  !x ? y : !y ? x : y.t > x.t || (y.t === x.t && y.on && !x.on) ? y : x;
+
+/** Last-change-wins merge of two sets of marks. */
+export function mergeMarks(a: Record<string, Mark>, b: Record<string, Mark>): Record<string, Mark> {
+  const out: Record<string, Mark> = { ...a };
+  for (const [k, m] of Object.entries(b)) out[k] = { ...laterMark(out[k], m)! };
+  return out;
+}
+
+/** Each verse's latest change: its mark, or for a studied verse without one, "on at time 0". */
+function verseMarks(s: Pick<Snapshot, 'studied' | 'marks'>): Record<string, Mark> {
+  const out: Record<string, Mark> = {};
+  for (const [surah, vs] of Object.entries(s.studied)) for (const v of vs) out[`${surah}:${v}`] = { on: true, t: 0 };
+  return mergeMarks(out, s.marks);
+}
+
+/** Studied verses and marks, merged so that a removal beats an older mark (and a newer mark beats a removal). */
+export function mergeStudied(a: Snapshot, b: Snapshot): Pick<Snapshot, 'studied' | 'marks'> {
+  const all = mergeMarks(verseMarks(a), verseMarks(b));
   const studied: Record<string, number[]> = {};
-  for (const k of new Set([...Object.keys(a.studied), ...Object.keys(b.studied)]))
-    studied[k] = [...new Set([...(a.studied[k] ?? []), ...(b.studied[k] ?? [])])].sort((x, y) => x - y);
+  const marks: Record<string, Mark> = {};
+  for (const [id, m] of Object.entries(all)) {
+    if (m.on) {
+      const [surah, v] = id.split(':');
+      (studied[surah] ??= []).push(+v);
+    }
+    if (m.t > 0) marks[id] = m;
+  }
+  for (const k of Object.keys(studied)) studied[k] = [...new Set(studied[k])].sort((x, y) => x - y);
+  return { studied, marks };
+}
+
+export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
+  const { studied, marks } = mergeStudied(a, b);
   const history: Record<string, History> = { ...a.history };
   for (const [k, y] of Object.entries(b.history)) {
     const x = history[k];
@@ -241,6 +310,8 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
     history,
     batches,
     last,
+    marks,
+    favorites: mergeMarks(a.favorites, b.favorites),
   };
 }
 
@@ -280,6 +351,8 @@ export function parseSnapshot(v: unknown): Snapshot | null {
     history,
     batches,
     last,
+    marks: marksOf(v.marks, VERSE_ID),
+    favorites: marksOf(v.favorites, FAVORITE_ID),
   };
 }
 
@@ -308,6 +381,11 @@ const MIGRATIONS: { to: number; run: () => void }[] = [
     // v1 → v2: every module kept its own key; v2 puts them under this one schema.
     // The keys and shapes are unchanged, so nothing moves; the backup is the safety.
     to: 2,
+    run: () => {},
+  },
+  {
+    // v2 → v3: two new keys (verse marks, favorites). Nothing existing moves.
+    to: 3,
     run: () => {},
   },
 ];

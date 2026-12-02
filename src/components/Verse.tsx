@@ -4,6 +4,8 @@ import type { Recitation } from '../lib/useRecitation';
 import { VerseAudio } from './AudioControls';
 import WordByWord from './WordByWord';
 import TajweedText from './TajweedText';
+import { SaveToggle } from './SaveToggle';
+import { verseFav } from '../lib/favorites';
 
 interface Props {
   surahId: number;
@@ -112,6 +114,8 @@ export default function Verse({
           </span>
           <VerseAudio verse={verse.id} rec={rec} />
         </span>
+        <span className="flex items-center gap-1">
+        <SaveToggle id={verseFav(surahId, verse.id)} label={`verse ${surahId}:${verse.id}`} className="h-8 w-8" />
         <button
           onClick={onToggleStudied}
           aria-pressed={studied}
@@ -123,6 +127,7 @@ export default function Verse({
         >
           {studied ? '✓ Studied' : 'Mark studied'}
         </button>
+        </span>
       </div>
 
       {/* the authentic reading line — the centrepiece */}
