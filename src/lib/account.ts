@@ -6,7 +6,9 @@
 // The anon key is public by design: every table is protected by row-level
 // security (supabase/migrations). The service-role key is never used here.
 //
-// Sign in with an email link (or the 6-digit code in the same email); Google once
+// Sign in with email and password (no email round-trip; confirmation is off in
+// Supabase, so a new account is ready at once). A forgotten password is reset by
+// email: a link, or the 6-digit code in the same email. Google once
 // VITE_AUTH_GOOGLE=on. Saved surahs and verses (favorites.ts) sync the same way.
 // On sign-in this browser's progress is merged into the account (merge_progress:
 // nothing is lowered, and running it twice changes nothing); from then on the
@@ -43,9 +45,11 @@ export interface AccountState {
   /** Last time the account confirmed a save (epoch ms). */
   at: number;
   message: string | null;
+  /** Signed in from a password-reset email: a new password is still to be chosen. */
+  recovery: boolean;
 }
 
-let st: AccountState = { state: accountsOn ? 'signed-out' : 'off', email: null, isPremium: false, at: 0, message: null };
+let st: AccountState = { state: accountsOn ? 'signed-out' : 'off', email: null, isPremium: false, at: 0, message: null, recovery: false };
 const subs = new Set<(s: AccountState) => void>();
 function put(p: Partial<AccountState>) {
   st = { ...st, ...p };
@@ -74,22 +78,76 @@ async function sb(): Promise<SupabaseClient> {
 
 /* --------------------------------- sign-in -------------------------------- */
 
-export async function signInWithEmail(email: string) {
-  const { error } = await (await sb()).auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo() } });
-  if (error) throw error;
+/** Plain-English messages for what Supabase Auth answers. */
+function explain(e: { message?: string; code?: string } | null): Error {
+  const m = (e?.message ?? '').toLowerCase();
+  const code = e?.code ?? '';
+  if (code === 'invalid_credentials' || m.includes('invalid login')) return new Error('That email and password do not match. Check both, or reset the password.');
+  if (code === 'user_already_exists' || m.includes('already registered')) return new Error('There is already an account for this email. Sign in instead.');
+  if (code === 'weak_password' || m.includes('password should be')) return new Error('Choose a password of at least 8 characters.');
+  if (code === 'over_email_send_rate_limit' || m.includes('rate limit')) return new Error('Too many emails just now. Wait a few minutes and try again.');
+  if (code === 'otp_expired' || m.includes('expired') || m.includes('invalid otp')) return new Error('That code is wrong or has expired. Ask for a new email.');
+  if (code === 'same_password') return new Error('That is already your password. Choose a different one.');
+  if (m.includes('fetch') || m.includes('network')) return new Error('Could not reach the server. Check your connection and try again.');
+  return new Error(e?.message || 'That did not work. Try again.');
 }
-/** The 6-digit code from the same email: works even when the link opens in another browser. */
-export async function verifyEmailCode(email: string, code: string) {
-  const { error } = await (await sb()).auth.verifyOtp({ email, token: code.trim(), type: 'email' });
-  if (error) throw error;
+
+export const MIN_PASSWORD = 8;
+
+export async function signIn(email: string, password: string) {
+  const { error } = await (await sb()).auth.signInWithPassword({ email, password });
+  if (error) throw explain(error);
+}
+/** Create an account. Email confirmation is off, so it is signed in at once. */
+export async function signUp(email: string, password: string) {
+  if (password.length < MIN_PASSWORD) throw explain({ code: 'weak_password' });
+  const { data, error } = await (await sb()).auth.signUp({ email, password, options: { emailRedirectTo: redirectTo() } });
+  if (error) throw explain(error);
+  // With confirmation off, an address that already has an account comes back with no session.
+  if (!data.session) throw explain({ code: 'user_already_exists' });
+}
+/** Forgot password: an email with a reset link and a 6-digit code. */
+export async function sendPasswordReset(email: string) {
+  const { error } = await (await sb()).auth.resetPasswordForEmail(email, { redirectTo: redirectTo() });
+  if (error) throw explain(error);
+}
+/** The code from the reset email: signs in for the reset (works when the link opens in another browser). */
+export async function verifyResetCode(email: string, code: string) {
+  const { error } = await (await sb()).auth.verifyOtp({ email, token: code.trim(), type: 'recovery' });
+  if (error) throw explain(error);
+  put({ recovery: true });
+}
+export async function setNewPassword(password: string) {
+  if (password.length < MIN_PASSWORD) throw explain({ code: 'weak_password' });
+  const { error } = await (await sb()).auth.updateUser({ password });
+  if (error) throw explain(error);
+  put({ recovery: false });
 }
 export async function signInWithGoogle() {
   const { error } = await (await sb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectTo() } });
-  if (error) throw error;
+  if (error) throw explain(error);
 }
 /** Sign out. The progress stays in this browser. */
 export async function signOut() {
   await (await sb()).auth.signOut();
+}
+
+/* The sign-in window: opened from the header (or anywhere) with a mode. */
+export type AuthMode = 'signin' | 'signup' | 'forgot' | 'new-password';
+const modalSubs = new Set<(m: AuthMode | null) => void>();
+let modal: AuthMode | null = null;
+export function openAuth(m: AuthMode | null) {
+  modal = m;
+  modalSubs.forEach((f) => f(m));
+}
+export function useAuthModal(): AuthMode | null {
+  const [m, setM] = useState(modal);
+  useEffect(() => {
+    modalSubs.add(setM);
+    setM(modal);
+    return () => void modalSubs.delete(setM);
+  }, []);
+  return m;
 }
 
 /* ---------------------------------- sync ---------------------------------- */
@@ -212,7 +270,7 @@ export async function startAccounts() {
     const was = userId;
     userId = s?.user.id ?? null;
     if (!userId) {
-      put({ state: 'signed-out', email: null, isPremium: false });
+      put({ state: 'signed-out', email: null, isPremium: false, recovery: false });
       return;
     }
     put({ email: s!.user.email ?? null });
@@ -226,7 +284,14 @@ export async function startAccounts() {
   // A sign-in link leaves ?code= on the address; tidy it once it has been used.
   if (location.search.includes('code=')) history.replaceState(null, '', `${location.pathname}${location.hash}`);
   await onSession(data.session);
-  c.auth.onAuthStateChange((_e, s) => void onSession(s));
+  c.auth.onAuthStateChange((e, s) => {
+    // The reset link signs in for the reset: ask for the new password at once.
+    if (e === 'PASSWORD_RECOVERY') {
+      put({ recovery: true });
+      openAuth('new-password');
+    }
+    void onSession(s);
+  });
   onProgressWrite(schedule);
   window.addEventListener('online', () => void sync());
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void sync());

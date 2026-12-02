@@ -11,8 +11,7 @@ import {
   type Incoming,
 } from '../lib/address';
 import { ago } from '../lib/review';
-import { accountsOn, useAccount } from '../lib/account';
-import { AccountPanel } from './AccountPanel';
+import { accountsOn, openAuth, useAccount } from '../lib/account';
 import { onSavedToast } from '../lib/favorites';
 import { PROGRESS_KEYS, hasProgress, lastPlace, onSaveStatus, progressCounts, saveStatus, snapshot, type SaveStatus, type Snapshot } from '../lib/storage';
 
@@ -232,7 +231,14 @@ export function ContinueCard() {
         Saved in this browser: {counts(snap)}.
         {account.email ? ' Your account keeps a copy for your other devices.' : ' It stays on this device and browser only.'}
       </p>
-      <AccountPanel />
+      {accountsOn && !account.email && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.82rem] text-muted">
+          Keep it on every device:
+          <button type="button" onClick={() => openAuth('signin')} className="tap-y font-medium text-accent hover:text-ink">
+            Sign in or create an account
+          </button>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <button onClick={downloadBackup} className="btn btn-sm btn-secondary">
           Download a backup

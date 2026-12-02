@@ -11,6 +11,8 @@ import LearnWord from './pages/LearnWord';
 import { RootFamily, RootsIndex } from './pages/LearnRoots';
 import Saved from './pages/Saved';
 import { BookmarkIcon } from './components/SaveToggle';
+import { AccountMenu } from './components/AccountMenu';
+import { AuthModal } from './components/AuthModal';
 import { TermHost } from './components/Term';
 import { AddressGate, MoveIn, SaveNotice } from './components/ProgressKit';
 import { AudioUnavailableNote } from './components/Speak';
@@ -166,7 +168,8 @@ export default function App() {
           </Link>
           <div className="flex items-center gap-1.5 sm:gap-2">
             {onReader && (
-              <Link to="/" className="btn btn-sm btn-pill btn-secondary font-medium text-muted hover:text-ink">
+              // On phones the wordmark is the way home, which leaves room for Sign in.
+              <Link to="/" className="btn btn-sm btn-pill btn-secondary hidden font-medium text-muted hover:text-ink sm:inline-flex">
                 ← Surahs
               </Link>
             )}
@@ -182,6 +185,7 @@ export default function App() {
               </Link>
             )}
             <ThemeButton />
+            <AccountMenu />
           </div>
         </div>
       </header>
@@ -207,6 +211,7 @@ export default function App() {
       </main>
       <TermHost />
       <SaveNotice />
+      <AuthModal />
       <AudioUnavailableNote />
     </div>
   );

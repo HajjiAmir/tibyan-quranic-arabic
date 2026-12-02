@@ -807,3 +807,25 @@ h1.font-display, h2.font-display, .display-light { font-weight: 340; letter-spac
 /* Switching Learn new / Review: the new mode settles in gently. */
 .mode-in { animation: mode-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 @keyframes mode-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* ----------------------------------------------------------------------------
+   Sign-in window and account menu: a quiet fade and lift, nothing more.
+   ------------------------------------------------------------------------- */
+@keyframes auth-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes auth-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+.auth-panel { animation: auth-in 220ms cubic-bezier(0.2, 0.75, 0.2, 1) both; box-shadow: var(--elev-3); }
+.auth-backdrop { animation: auth-fade 180ms ease-out both; }
+.account-menu { animation: auth-in 160ms cubic-bezier(0.2, 0.75, 0.2, 1) both; box-shadow: var(--elev-3); }
+.auth-spinner { display: inline-block; animation: auth-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .auth-panel, .auth-backdrop, .account-menu { animation: none; }
+  .auth-spinner { animation-duration: 2.4s !important; }
+}
+
+/* Saved: an Arabic preview of one or two lines that fades out when the āyah runs on. */
+.ar-preview { overflow: hidden; }
+.ar-preview[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 48%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 48%, transparent 100%);
+}
