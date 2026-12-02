@@ -32,7 +32,21 @@ function readPrefs(): Prefs {
   }
 }
 
-function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+function Toggle({ on, onClick, children, compact }: { on: boolean; onClick: () => void; children: ReactNode; compact?: boolean }) {
+  // Phones: an equal cell of a four-part segmented control, the label in full and
+  // no dot (on reads as the raised cell).
+  if (compact)
+    return (
+      <button
+        onClick={onClick}
+        aria-pressed={on}
+        className={`tap flex min-w-0 items-center justify-center whitespace-nowrap rounded-full border px-1 text-[11px] font-medium transition-colors min-[360px]:text-xs ${
+          on ? 'border-line bg-surface text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'border-transparent text-muted hover:text-ink'
+        }`}
+      >
+        {children}
+      </button>
+    );
   return (
     <button
       onClick={onClick}
@@ -213,29 +227,58 @@ export default function Reader() {
           top: 'calc(4rem + env(safe-area-inset-top, 0px))',
         }}
       >
-        <div className="no-scrollbar -mx-1 flex min-w-0 flex-1 basis-0 gap-0.5 overflow-x-auto px-1 py-0.5">
-          <Toggle on={prefs.gloss} onClick={toggle('gloss')}>
-            Meanings
-          </Toggle>
-          <Toggle on={prefs.colors} onClick={toggle('colors')}>
-            Grammar
-          </Toggle>
-          <Toggle on={prefs.tajweed} onClick={toggle('tajweed')}>
-            Tajweed
-          </Toggle>
-          <Toggle on={prefs.translation} onClick={toggle('translation')}>
-            Translation
-          </Toggle>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <ListenToggle rec={rec} />
-          <Link
-            to={`/surah/${surah.id}/practice`}
-            className="tap inline-flex shrink-0 items-center rounded-full border border-emerald/40 bg-emerald/10 px-3.5 py-1 text-xs font-semibold text-emerald transition-colors hover:bg-emerald/15"
-          >
-            Practice
-          </Link>
-        </div>
+        {phone ? (
+          // Phones: two full rows, nothing scrolled or cut. The four views as one
+          // segmented control, then Listen and Practice side by side.
+          <div className="flex w-full flex-col gap-1.5">
+            <div role="group" aria-label="Show on the page" className="grid grid-cols-4 gap-0.5 rounded-full border border-line/70 bg-surface-2/40 p-0.5">
+              <Toggle compact on={prefs.gloss} onClick={toggle('gloss')}>
+                Meanings
+              </Toggle>
+              <Toggle compact on={prefs.colors} onClick={toggle('colors')}>
+                Grammar
+              </Toggle>
+              <Toggle compact on={prefs.tajweed} onClick={toggle('tajweed')}>
+                Tajweed
+              </Toggle>
+              <Toggle compact on={prefs.translation} onClick={toggle('translation')}>
+                Translation
+              </Toggle>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <ListenToggle rec={rec} wide />
+              <Link to={`/surah/${surah.id}/practice`} className="tap inline-flex justify-center items-center rounded-full border border-emerald/40 bg-emerald/10 px-3.5 py-1 text-xs font-semibold text-emerald transition-colors hover:bg-emerald/15">
+                Practice
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+          <div className="no-scrollbar -mx-1 flex min-w-0 flex-1 basis-0 gap-0.5 overflow-x-auto px-1 py-0.5">
+            <Toggle on={prefs.gloss} onClick={toggle('gloss')}>
+              Meanings
+            </Toggle>
+            <Toggle on={prefs.colors} onClick={toggle('colors')}>
+              Grammar
+            </Toggle>
+            <Toggle on={prefs.tajweed} onClick={toggle('tajweed')}>
+              Tajweed
+            </Toggle>
+            <Toggle on={prefs.translation} onClick={toggle('translation')}>
+              Translation
+            </Toggle>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ListenToggle rec={rec} />
+            <Link
+              to={`/surah/${surah.id}/practice`}
+              className="tap inline-flex shrink-0 items-center rounded-full border border-emerald/40 bg-emerald/10 px-3.5 py-1 text-xs font-semibold text-emerald transition-colors hover:bg-emerald/15"
+            >
+              Practice
+            </Link>
+          </div>
+          </>
+        )}
         {!phone && (rec.open || recitingVerse != null) && (
           <div className="min-w-0 basis-full">
             <PlayerRow rec={rec} totalVerses={surah.totalVerses} />

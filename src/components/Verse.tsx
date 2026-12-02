@@ -103,10 +103,10 @@ export default function Verse({
           reciting ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      <div className="relative mb-2 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2">
+      <div className="relative mb-2 flex items-center justify-between gap-1 sm:gap-3">
+        <span className="flex min-w-0 items-center gap-1 sm:gap-2">
           <span
-            className={`tnum text-[11px] font-medium uppercase tracking-[0.14em] transition-colors ${
+            className={`tnum whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.08em] transition-colors sm:tracking-[0.14em] ${
               reciting ? 'text-accent' : 'text-muted'
             }`}
           >
@@ -114,12 +114,12 @@ export default function Verse({
           </span>
           <VerseAudio verse={verse.id} rec={rec} />
         </span>
-        <span className="flex items-center gap-1">
+        <span className="flex shrink-0 items-center gap-0.5 sm:gap-1">
         <SaveToggle id={verseFav(surahId, verse.id)} label={`verse ${surahId}:${verse.id}`} className="h-8 w-8" />
         <button
           onClick={onToggleStudied}
           aria-pressed={studied}
-          className={`tap rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+          className={`tap whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
             studied
               ? 'border-emerald/40 bg-emerald/10 text-emerald'
               : 'border-transparent text-muted hover:border-line hover:text-ink'

@@ -11,10 +11,10 @@ export function SurahCard({ s, depth }: { s: SurahMeta; depth?: ContextSummary[s
   const studied = surahStudiedCount(s.id);
   const pct = Math.round((studied / s.totalVerses) * 100);
   return (
-    <li className="relative">
+    <li className="relative [container-type:inline-size]">
       <Link
         to={`/surah/${s.id}`}
-        className="card card-link group relative flex items-center gap-4 overflow-hidden py-3.5 pl-4 pr-12"
+        className="card card-link group relative flex items-center gap-3 overflow-hidden py-3.5 pl-3.5 pr-11 sm:gap-4 sm:pl-4 sm:pr-12"
       >
         <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
           <span
@@ -25,12 +25,12 @@ export function SurahCard({ s, depth }: { s: SurahMeta; depth?: ContextSummary[s
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <h3 className="truncate font-display text-base font-semibold">{s.transliteration}</h3>
+            <h3 className="min-w-0 whitespace-nowrap font-display text-[clamp(0.84rem,4.6cqi,1rem)] font-semibold leading-snug">{s.transliteration}</h3>
             <span className="ar-title shrink-0 text-[1.35rem] leading-none text-ink/85">{s.name}</span>
           </div>
-          <div className="mt-0.5 flex items-center justify-between gap-2">
-            <p className="truncate text-xs text-muted">{s.translation}</p>
-            <span className="tnum shrink-0 text-[10px] uppercase tracking-[0.1em] text-muted/90">
+          <div className="mt-0.5 flex items-start justify-between gap-2">
+            <p className="min-w-0 text-xs leading-snug text-muted">{s.translation}</p>
+            <span className="tnum shrink-0 pt-px text-[10px] uppercase tracking-[0.1em] text-muted/90">
               {s.type} · {s.totalVerses}
             </span>
           </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useTheme } from './lib/theme';
 import Home from './pages/Home';
@@ -17,6 +17,7 @@ import { TermHost } from './components/Term';
 import { AddressGate, MoveIn, SaveNotice } from './components/ProgressKit';
 import { AudioUnavailableNote } from './components/Speak';
 import { setLastPlace } from './lib/storage';
+import { usePhone } from './lib/useMedia';
 
 const TRACK_NAME: Record<string, string> = { words: 'words', attached: 'attached forms', roots: 'roots' };
 
@@ -89,9 +90,78 @@ function ThemeIcon({ theme }: { theme: 'light' | 'dark' | 'system' }) {
   );
 }
 
+/**
+ * Phones: Saved and the theme share one compact "More" menu, so the header
+ * keeps the wordmark, Learn and the account control in full at 320px.
+ */
+function MoreMenu({ showSaved }: { showSaved: boolean }) {
+  const [theme, cycle] = useTheme();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const label = theme === 'system' ? 'Auto' : theme === 'light' ? 'Light' : 'Dark';
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={showSaved ? 'More: Saved and theme' : 'More: theme'}
+        className="btn btn-pill btn-secondary h-11 w-11 shrink-0 justify-center !px-0 text-muted hover:text-ink"
+      >
+        <svg aria-hidden viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+          <circle cx="5.5" cy="12" r="1.5" />
+          <circle cx="12" cy="12" r="1.5" />
+          <circle cx="18.5" cy="12" r="1.5" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" className="account-menu card-raised absolute right-0 top-[calc(100%+0.5rem)] z-40 w-[13.5rem] rounded-2xl border border-line p-1.5">
+          {showSaved && (
+            <Link
+              role="menuitem"
+              to="/saved"
+              onClick={() => setOpen(false)}
+              className="tap-y flex items-center gap-3 rounded-xl px-3 text-[0.9rem] font-medium hover:bg-surface-2/70"
+            >
+              <span className="text-muted"><BookmarkIcon on={false} size={16} /></span>
+              Saved
+            </Link>
+          )}
+          <button
+            role="menuitem"
+            type="button"
+            onClick={cycle}
+            aria-label={`Theme: ${label}. Tap to change`}
+            className="tap-y flex w-full items-center gap-3 rounded-xl px-3 text-left text-[0.9rem] font-medium hover:bg-surface-2/70"
+          >
+            <span className="text-muted"><ThemeIcon theme={theme} /></span>
+            Theme
+            <span className="ml-auto text-[0.82rem] font-normal text-muted">{label}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const loc = useLocation();
   const onReader = loc.pathname.startsWith('/surah/') || loc.pathname.startsWith('/learn');
+  const phone = usePhone();
 
   // The fade replays per page, but not between surahs: next/previous keeps the
   // reader mounted, as it was before the fade existed.
@@ -159,21 +229,21 @@ export default function App() {
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
         <div className="gutter mx-auto flex h-16 max-w-5xl items-center justify-between">
-          <Link to="/" className="tap group flex items-center gap-2.5">
+          <Link to="/" aria-label="Tibyān home" className="tap group flex shrink-0 items-center gap-2.5">
             <span className="ar-title text-[1.6rem] leading-none text-accent transition-opacity group-hover:opacity-85">
               تِبيان
             </span>
             <span className="hidden font-display text-lg font-semibold tracking-tight sm:inline">Tibyān</span>
             <span className="hidden text-xs text-muted md:inline">· Quranic Arabic</span>
           </Link>
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             {onReader && (
               // On phones the wordmark is the way home, which leaves room for Sign in.
               <Link to="/" className="btn btn-sm btn-pill btn-secondary hidden font-medium text-muted hover:text-ink sm:inline-flex">
                 ← Surahs
               </Link>
             )}
-            {loc.pathname !== '/saved' && (
+            {!phone && loc.pathname !== '/saved' && (
               <Link to="/saved" className="btn btn-sm btn-pill btn-secondary font-medium text-muted hover:text-ink" aria-label="Saved">
                 <BookmarkIcon on={false} size={16} />
                 <span className="hidden sm:inline">Saved</span>
@@ -184,7 +254,7 @@ export default function App() {
                 Learn
               </Link>
             )}
-            <ThemeButton />
+            {phone ? <MoreMenu showSaved={loc.pathname !== '/saved'} /> : <ThemeButton />}
             <AccountMenu />
           </div>
         </div>

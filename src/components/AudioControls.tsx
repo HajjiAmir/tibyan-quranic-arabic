@@ -65,13 +65,13 @@ export function HeadphonesIcon({ className = icon }: { className?: string }) {
 }
 
 /** Small "Listen" pill for the reader toolbar; opens the player row. */
-export function ListenToggle({ rec }: { rec: Recitation }) {
+export function ListenToggle({ rec, wide }: { rec: Recitation; wide?: boolean }) {
   const active = rec.state.verse != null;
   return (
     <button
       onClick={() => rec.setOpen(!rec.open)}
       aria-expanded={rec.open}
-      aria-label="Listen to the recitation"
+      aria-label={wide ? undefined : 'Listen to the recitation'}
       className={`tap flex shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
         rec.open || active
           ? 'border-accent/50 bg-accent/10 text-accent'
@@ -91,7 +91,7 @@ export function ListenToggle({ rec }: { rec: Recitation }) {
       ) : (
         <HeadphonesIcon />
       )}
-      <span className="hidden min-[400px]:inline">Listen</span>
+      <span className={wide ? '' : 'hidden min-[400px]:inline'}>Listen</span>
     </button>
   );
 }
@@ -134,6 +134,7 @@ function PillSelect<T extends string | number>({
   options,
   onChange,
   className = '',
+  wrap = '',
   title,
 }: {
   label: string;
@@ -141,10 +142,12 @@ function PillSelect<T extends string | number>({
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   className?: string;
+  /** Classes for the wrapping label (e.g. to let the pill fill a row). */
+  wrap?: string;
   title?: string;
 }) {
   return (
-    <label className="relative shrink-0">
+    <label className={`relative shrink-0 ${wrap}`}>
       <span className="sr-only">{label}</span>
       <select
         value={String(value)}
@@ -263,7 +266,9 @@ export function PlayerRow({
       value={rec.reciter.id}
       options={rec.reciters.map((r) => ({ value: r.id, label: r.name }))}
       onChange={rec.setReciter}
-      className="max-w-[8rem] truncate sm:max-w-none"
+      // Phones (docked): the reciter takes the rest of its row, so the name is shown in full.
+      wrap={docked ? 'min-w-[10rem] flex-1' : ''}
+      className={docked ? 'w-full truncate !pr-6 !text-[11px]' : 'max-w-[8rem] truncate sm:max-w-none'}
       title={`${rec.reciter.name} · ${rec.reciter.style}`}
     />
   );
